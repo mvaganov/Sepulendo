@@ -1,7 +1,6 @@
 ﻿#define KeepLogs
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Text;
 
@@ -123,10 +122,10 @@ namespace ConsoleMrV {
 		}
 		public static void PrintWithColorEscape(string message) {
 			bool escapeCodeUsed = false;
-			bool hardColorShiftHexCodeIsNext = false;
 			int start = 0;
 			for (int i = 0; i < message.Length; i++) {
 				char c = message[i];
+				bool hardColorShiftHexCodeIsNext = false;
 				switch (c) {
 					case ForeGroundHeader:
 					case BackGroundHeader:
@@ -139,17 +138,16 @@ namespace ConsoleMrV {
 					string text = message.Substring(start, i - start);
 					Write(text);
 					if (hardColorShiftHexCodeIsNext) {
-						ConsoleColor nextColor = (ConsoleColor)HexCharToInt(message[i + 1]);
+						char c2 = message[++i];
+						ConsoleColor nextColor = (ConsoleColor)HexCharToInt(c2);
 						switch (c) {
 							case ForeGroundHeader: Console.ForegroundColor = nextColor; break;
 							case BackGroundHeader: Console.BackgroundColor = nextColor; break;
 						}
-						++i;
-						start = i + 2;
 					} else if (escapeCode >= 0) {
 						Visibilities[escapeCode].color.Apply();
-						start = i + 1;
 					}
+					start = i + 1;
 				}
 			}
 			if (!escapeCodeUsed) {

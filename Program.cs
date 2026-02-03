@@ -2,13 +2,17 @@ using ConsoleMrV;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 public class Resource {
 	public char Code;
 	public string Name;
 	public string Color;
+	public ConsoleColor ConsoleColor;
 	public bool IsCommodity;
-	public Resource(char code, string name, string color, bool isCommodity) { Code = code; Name = name; Color = color; IsCommodity = isCommodity; }
+	public Resource(char code, string name, string color, ConsoleColor consoleColor, bool isCommodity) {
+		Code = code; Name = name; Color = color; ConsoleColor = consoleColor; IsCommodity = isCommodity;
+	}
 }
 
 public class Noble {
@@ -44,7 +48,7 @@ public struct Price {
 		return prices.ToArray();
 	}
 	public Price Clone() =>new Price(Resource, Amount);
-	public override string ToString() => $"{Amount}{Resource.Code}";
+	public override string ToString() => $"{Log.FG(Resource.ConsoleColor)}{Amount}{Resource.Code}{Log.Unhighlight}";
 }
 
 public class Player {
@@ -58,6 +62,7 @@ public class SplendorGame {
 	public Noble[] PossibleNobles;
 	public Card[][] PossibleCardsByTier;
 	public List<PlayerChoice> CurrentChoices = new List<PlayerChoice>();
+	public Random Random = new Random(0);
 
 	public void InitializeGame(int numPlayers) {
 		Players = new List<Player>();
@@ -69,13 +74,13 @@ public class SplendorGame {
 
 	public Resource[] Splendor = new Resource[]
 	{
-		new Resource('W', "Diamond", "White", true),
-		new Resource('B', "Sapphire", "Blue", true),
-		new Resource('G', "Emerald", "Green", true),
-		new Resource('R', "Ruby", "Red", true),
-		new Resource('O', "Onyx", "Black", true),
-		new Resource('Y', "Gold", "Yellow", false),
-		new Resource('P', "Point", "Black", false),
+		new Resource('W', "Diamond", "White", ConsoleColor.White, true),
+		new Resource('B', "Sapphire", "Blue", ConsoleColor.Blue, true),
+		new Resource('G', "Emerald", "Green", ConsoleColor.Green, true),
+		new Resource('R', "Ruby", "Red", ConsoleColor.Red, true),
+		new Resource('O', "Onyx", "Black", ConsoleColor.DarkGray, true),
+		new Resource('Y', "Gold", "Yellow", ConsoleColor.Yellow, false),
+		new Resource('P', "Point", "Black", ConsoleColor.Magenta, false),
 	};
 	public SplendorGame() {
 		string cardData = @"
@@ -229,16 +234,14 @@ Suleiman the Magnificent; 4B, 4G; 3P
 		}
 	}
 	public Card[] ShuffledDeck(Card[] cards) {
-		var rnd = new Random();
-		return cards.OrderBy(x => rnd.Next()).ToArray();
+		return cards.OrderBy(x => Random.Next()).ToArray();
 	}
 	public Resource GetResourceByCode(char code) {
 		foreach (var res in Splendor) { if (res.Code == code) return res; }
 		return null;
 	}
 	public void PrintCurrentState() {
-		//Console.WriteLine("--------------------------");
-		Log.Print($"--------------------------");
+		Console.WriteLine("--------------------------");
 		CurrentGameState.PrintState();
 		CurrentChoices.Clear();
 		CurrentGameState.AppendValidChoicesForCurrentPlayer(CurrentChoices);
@@ -354,7 +357,7 @@ public class PlayerCommand {
 			foreach (var resCode in resCodes)
 			{
 				Resource res = game.GetResourceByCode(resCode);
-				currentState.AddAvailableResource(res, -1);
+				currentState.AddAvailableResourceAmount(res, -1);
 				playerState.AddResourceByCode(resCode, 1);
 			}
 			return true;
@@ -421,7 +424,7 @@ public class PlayerCommand {
 				if (goldResAmount > 0)
 				{
 					if (validateOnly) return true;
-					currentState.AddAvailableResource(goldType, -1);
+					currentState.AddAvailableResourceAmount(goldType, -1);
 					playerState.AddResourceByCode('Y', 1);
 				}
 				return true;
@@ -571,20 +574,22 @@ public class SplendorGameState {
 			new Price() { Resource = game.GetResourceByCode('O'), Amount = 5 },
 			new Price() { Resource = game.GetResourceByCode('Y'), Amount = 5 },
 		};
-		availableNobles = game.PossibleNobles.OrderBy(x => new Random().Next()).Take(playersList.Count + 1).ToArray();
+		availableNobles = game.PossibleNobles.OrderBy(x => game.Random.Next()).Take(playersList.Count + 1).ToArray();
 	}
 	public Price[] AvailableCommodities => availableResources.Where(r => r.Amount > 0 && r.Resource.IsCommodity).ToArray();
-	public float GetAvailableResourceAmount(Resource resource) {
-		for(int i = 0; i < availableResources.Length; i++) {
-			if(availableResources[i].Resource == resource) {
+	public float GetAvailableResourceAmount(Resource resource) => GetAvailableResourceAmount(resource.Code);
+	public float GetAvailableResourceAmount(char code) {
+		for (int i = 0; i < availableResources.Length; i++) {
+			if(availableResources[i].Resource.Code == code) {
 				return availableResources[i].Amount;
 			}
 		}
 		return 0;
 	}
-	public void AddAvailableResource(Resource resource, float amount) {
-		for(int i = 0; i < availableResources.Length; i++) {
-			if(availableResources[i].Resource == resource) {
+	public void AddAvailableResourceAmount(Resource resource, float amount) => AddAvailableResourceAmount(resource.Code, amount);
+	public void AddAvailableResourceAmount(char code, float amount) {
+		for (int i = 0; i < availableResources.Length; i++) {
+			if (availableResources[i].Resource.Code == code) {
 				availableResources[i].Amount += amount;
 				return;
 			}
@@ -597,35 +602,32 @@ public class SplendorGameState {
 		Console.WriteLine($"[{ChoiceSource}] Current Player: {players[CurrentPlayerIndex].player.Name}");
 		Console.Write("Available Resources:");
 		foreach (var res in availableResources) {
-			Console.Write($" {res.Amount}{res.Resource.Code}");
+			Log.Print($" {res}");
 		}
 		Console.Write("     \nNobles: ");
 		foreach (var noble in availableNobles) {
-			Console.Write($" {noble}");
+			Log.Print($" {noble}");
 		}
-		Console.Write("     \nCards by Tier:");
-		for (int tier = 0; tier < cardsByTier.Length; tier++) {
-			Console.Write($"\nTier {tier}: ");
+		//Console.Write("     \nCards by Tier:");
+		for (int tier = cardsByTier.Length-1; tier >= 0; --tier) {
+			Console.Write($"       \nTier {tier}: ");
 			int count = Math.Min(cardsByTier[tier].Length, 4);
 			for (int i = 0; i < count; i++) {
 				var card = cardsByTier[tier][i];
-				Console.Write($" {card}");
+				Log.Print($" {card}");
 			}
 		}
 		for (int i = 0; i < players.Length; i++) {
 			var playerState = players[i];
-			Console.Write($"     \nPlayer: {playerState.player.Name}");
-			Console.Write(" Resources:");
-			foreach (var res in playerState.Resources) {
-				Console.Write($" {res}");
-			}
-			Console.Write("     \n  Owned Cards:");
-			foreach (var card in playerState.OwnedCards) {
-				Console.Write($" {card}");
-			}
-			Console.Write("     \n  Owned Nobles:");
+			Console.Write($"     \nPlayer: {playerState.player.Name} ({playerState.GetTotalPoints()}pts)");
+			Console.Write(" (");
 			foreach (var noble in playerState.ownedNobles) {
-				Console.Write($" {noble}");
+				Log.Print($" {noble}");
+			}
+			Log.Print($") Resources: {playerState.GetResourceSummary()}");
+			Console.Write("     \nOwned Cards:");
+			foreach (var card in playerState.OwnedCards) {
+				Log.Print($" {card}");
 			}
 		}
 	}
@@ -695,7 +697,6 @@ public class SplendorGameState {
 		};
 	}
 
-	// TODO make sure player resources are deducted...
 	public bool PlayerPurchaseCard(PlayerState playerState, Card card, bool validateOnly) {
 		// check if player can afford the card
 		foreach (var cost in card.Cost) {
@@ -717,10 +718,12 @@ public class SplendorGameState {
 			if (!validateOnly) {
 				if (playersResourceTokens >= remainingCost) {
 					playersResourceTokens -= remainingCost;
+					AddAvailableResourceAmount(cost.Resource, remainingCost);
 				} else {
 					float goldNeeded = remainingCost - playersResourceTokens;
 					playersResourceTokens = 0;
 					playerState.AddResourceByCode('Y', -goldNeeded);
+					AddAvailableResourceAmount('Y', remainingCost);
 				}
 				playerState.SetResourceByCode(cost.Resource.Code, playersResourceTokens);
 			}
@@ -763,6 +766,23 @@ public class PlayerState {
 	public Card[] OwnedCards;
 	public Card[] ReservedCards;
 	public Noble[] ownedNobles;
+	public string GetResourceSummary() {
+		StringBuilder sb = new StringBuilder();
+		for(int i = 0; i < Resources.Length; ++i) {
+			float tokenAmount = Resources[i].Amount;
+			float cardAmount = GetResourceCardAmount(Resources[i].Resource);
+			ConsoleColor cc = Resources[i].Resource.ConsoleColor;
+			sb.Append($" {Log.FG(cc)}{cardAmount+tokenAmount}{Resources[i].Resource.Code} [{cardAmount}]+{tokenAmount}{Log.Unhighlight}");
+		}
+		return sb.ToString();
+	}
+	public float SumCardResources(char code) {
+		float total = 0;
+		foreach (var card in OwnedCards) {
+			total += card.GetValueAmount(code);
+		}
+		return total;
+	}
 	public float GetResourceByCode(char code) {
 		foreach (var res in Resources) { if (res.Resource.Code == code) { return res.Amount; } }
 		return 0;
@@ -788,14 +808,13 @@ public class PlayerState {
 			}
 		}
 	}
-	public float GetTotalPoints(SplendorGame game) {
+	public float GetTotalPoints() {
 		float total = 0;
-		Resource pResource = game.GetResourceByCode('P');
 		foreach (var card in OwnedCards) {
-			total += card.GetValueAmount(pResource);
+			total += card.GetValueAmount('P');
 		}
 		foreach (var noble in ownedNobles) {
-			total += GetResourceAmount(pResource, noble.Value);
+			total += GetResourceAmount('P', noble.Value);
 		}
 		return total;
 	}
@@ -815,9 +834,10 @@ public class PlayerState {
 	}
 	public float GetResourceTokenAmount(Resource resource) => GetResourceAmount(resource, Resources);
 	public float GetResourceTokenAmountByCode(char code) => GetResourceAmountByCode(code, Resources);
-	public static float GetResourceAmount(Resource resource, Price[] resources) {
+	public static float GetResourceAmount(Resource resource, Price[] resources) => GetResourceAmount(resource.Code, resources);
+	public static float GetResourceAmount(char code, Price[] resources) {
 		foreach (var res in resources) {
-			if (res.Resource == resource) { return res.Amount; }
+			if (res.Resource.Code == code) { return res.Amount; }
 		}
 		return 0;
 	}
@@ -859,22 +879,31 @@ public class Card {
 	public string Name;
 	public Price[] Cost;
 	public Price[] Value;
+	public Resource MainResourceOutput;
 	public Card(int tier, string name, string costStr, string valueStr, SplendorGame game) {
 		Tier = tier;
 		Name = name;
 		Cost = Price.ParsePrices(costStr, game);
 		Value = Price.ParsePrices(valueStr, game);
-	}
-	public float GetValueAmount(Resource resource) {
-		foreach (var val in Value) {
-			if (val.Resource == resource) { return val.Amount; }
+		float biggestOutput = 0;
+		for (int i = 0; i < Value.Length; i++) {
+			Price p = Value[i];
+			if (p.Resource.Code != 'P' && (biggestOutput == 0 || p.Amount > biggestOutput)) {
+				MainResourceOutput = Value[i].Resource;
+				biggestOutput = p.Amount;
+			}
 		}
+	}
+	public float GetValueAmount(Resource resource) => GetValueAmount(resource.Code);
+	public float GetValueAmount(char code) {
+		foreach (var val in Value) { if (val.Resource.Code == code) { return val.Amount; } }
 		return 0;
 	}
 	public override string ToString() {
-		string costStr = string.Join(", ", Cost);
-		string valueStr = string.Join(", ", Value);
-		return $"({costStr}; {valueStr})";
+		string costStr = string.Join(" ", Cost);
+		string valueStr = string.Join(" ", Value);
+		string Hl(string text) => $"{Log.FG(MainResourceOutput.ConsoleColor)}{text}{Log.Unhighlight}";
+		return $"{Hl("(")}{valueStr}{Hl(":")}{costStr}{Hl(")")}";
 	}
 }
 
