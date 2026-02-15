@@ -4,14 +4,27 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
+// TODO
+// * list move tree, show branches
+// * clean navigation across move tree
+// * evaluate state for player
+//  - how many points do I have? {count * 100}
+//  - how many of each resource token do I have? {count * 1}
+//  - how many of each resource card do I have? {count * 2}
+//  - how many resource cards can I buy? {count * 0.5}
+//  - how many resource cards can my opponent(s) buy {count * -0.25}
+//  - how close am I to getting a noble {(percentageProgress^2) * 300}
+// * sort moves by value adjustment after the move is done
+
 public class Resource {
 	public char Code;
 	public string Name;
 	public string Color;
+	public SplendorGame Game;
 	public ConsoleColor ConsoleColor;
-	public bool IsCommodity;
-	public Resource(char code, string name, string color, ConsoleColor consoleColor, bool isCommodity) {
-		Code = code; Name = name; Color = color; ConsoleColor = consoleColor; IsCommodity = isCommodity;
+	public bool IsCommodity, IsConsumable;
+	public Resource(SplendorGame game, char code, string name, string color, ConsoleColor consoleColor, bool isCommodity, bool isConsumable) {
+		Game = game; Code = code; Name = name; Color = color; ConsoleColor = consoleColor; IsCommodity = isCommodity; IsConsumable = isConsumable;
 	}
 }
 
@@ -72,17 +85,17 @@ public class SplendorGame {
 		CurrentGameState = new SplendorGameState(Players, this);
 	}
 
-	public Resource[] Splendor = new Resource[]
-	{
-		new Resource('W', "Diamond", "White", ConsoleColor.White, true),
-		new Resource('B', "Sapphire", "Blue", ConsoleColor.Blue, true),
-		new Resource('G', "Emerald", "Green", ConsoleColor.Green, true),
-		new Resource('R', "Ruby", "Red", ConsoleColor.Red, true),
-		new Resource('O', "Onyx", "Black", ConsoleColor.DarkGray, true),
-		new Resource('Y', "Gold", "Yellow", ConsoleColor.Yellow, false),
-		new Resource('P', "Point", "Black", ConsoleColor.Magenta, false),
-	};
+	public Resource[] SplendorResources;
 	public SplendorGame() {
+		SplendorResources = new Resource[] {
+			new Resource(this, 'W', "Diamond", "White", ConsoleColor.White, true, true),
+			new Resource(this, 'B', "Sapphire", "Blue", ConsoleColor.Blue, true, true),
+			new Resource(this, 'G', "Emerald", "Green", ConsoleColor.Green, true, true),
+			new Resource(this, 'R', "Ruby", "Red", ConsoleColor.Red, true, true),
+			new Resource(this, 'O', "Onyx", "Black", ConsoleColor.DarkGray, true, true),
+			new Resource(this, 'Y', "Gold", "Yellow", ConsoleColor.Yellow, false, true),
+			new Resource(this, 'P', "Point", "Black", ConsoleColor.Magenta, false, false),
+		};
 		string cardData = @"
 0;Diamond Mine 0;4G;1W, 1P
 0;Diamond Mine 1;3B;1W
@@ -233,11 +246,16 @@ Suleiman the Magnificent; 4B, 4G; 3P
 			PossibleNobles[i] = noble;
 		}
 	}
+	public Price[] GenerateListOfResources(float countForEach, bool consumableOnly)
+	{
+		return SplendorResources.Where(r => !consumableOnly || r.IsConsumable)
+			.Select(r => new Price(r, countForEach)).ToArray();
+	}
 	public Card[] ShuffledDeck(Card[] cards) {
 		return cards.OrderBy(x => Random.Next()).ToArray();
 	}
 	public Resource GetResourceByCode(char code) {
-		foreach (var res in Splendor) { if (res.Code == code) return res; }
+		foreach (var res in SplendorResources) { if (res.Code == code) return res; }
 		return null;
 	}
 	public void PrintCurrentState() {
@@ -542,6 +560,7 @@ public class PlayerCommand {
 }
 
 public class SplendorGameState {
+	private SplendorGame _game;
 	public SplendorGameState previousState;
 	public PlayerChoice ChoiceSource;
 	public Dictionary<PlayerChoice, SplendorGameState> nextState = new Dictionary<PlayerChoice, SplendorGameState>();
@@ -554,6 +573,7 @@ public class SplendorGameState {
 	private bool noblesIdenticalToPreviousState;
 	public SplendorGameState() { }
 	public SplendorGameState(List<Player> playersList, SplendorGame game) {
+		_game = game;
 		players = new PlayerState[playersList.Count];
 		for (int i = 0; i < playersList.Count; i++) {
 			players[i] = CreateInitialPlayerState(playersList[i], game);
@@ -565,15 +585,7 @@ public class SplendorGameState {
 			cardsByTier[tier] = shuffledDeck.ToArray();
 		}
 		cardsIdenticalToPreviousState = false;
-		availableResources = new Price[]
-		{
-			new Price() { Resource = game.GetResourceByCode('W'), Amount = 5 },
-			new Price() { Resource = game.GetResourceByCode('B'), Amount = 5 },
-			new Price() { Resource = game.GetResourceByCode('G'), Amount = 5 },
-			new Price() { Resource = game.GetResourceByCode('R'), Amount = 5 },
-			new Price() { Resource = game.GetResourceByCode('O'), Amount = 5 },
-			new Price() { Resource = game.GetResourceByCode('Y'), Amount = 5 },
-		};
+		availableResources = game.GenerateListOfResources(5, true);
 		availableNobles = game.PossibleNobles.OrderBy(x => game.Random.Next()).Take(playersList.Count + 1).ToArray();
 	}
 	public Price[] AvailableCommodities => availableResources.Where(r => r.Amount > 0 && r.Resource.IsCommodity).ToArray();
@@ -658,11 +670,16 @@ public class SplendorGameState {
 		return removedNoble;
 	}
 	public SplendorGameState CreateNextStateAsClone(PlayerChoice choice) {
-		var cloned = new SplendorGameState();
-		cloned.ChoiceSource = choice;
-		cloned.previousState = this;
-		cloned.CurrentPlayerIndex = CurrentPlayerIndex;
-		cloned.players = new PlayerState[players.Length];
+		var cloned = new SplendorGameState {
+			ChoiceSource = choice,
+			previousState = this,
+			CurrentPlayerIndex = CurrentPlayerIndex,
+			players = new PlayerState[players.Length],
+			availableNobles = availableNobles,
+			noblesIdenticalToPreviousState = true,
+			cardsByTier = cardsByTier,
+			cardsIdenticalToPreviousState = true,
+		};
 		for (int i = 0; i < players.Length; i++) {
 			cloned.players[i] = players[i].Clone();
 		}
@@ -670,10 +687,6 @@ public class SplendorGameState {
 		for (int i = 0; i < availableResources.Length; i++) {
 			cloned.availableResources[i] = availableResources[i];
 		}
-		cloned.availableNobles = availableNobles;
-		cloned.noblesIdenticalToPreviousState = true;
-		cloned.cardsByTier = cardsByTier;
-		cloned.cardsIdenticalToPreviousState = true;
 		nextState[choice] = cloned;
 		return cloned;
 	}
@@ -683,15 +696,7 @@ public class SplendorGameState {
 	private PlayerState CreateInitialPlayerState(Player player, SplendorGame game) {
 		return new PlayerState() {
 			player = player,
-			Resources = new Price[]
-			{
-				new Price() { Resource = game.GetResourceByCode('W'), Amount = 0 },
-				new Price() { Resource = game.GetResourceByCode('B'), Amount = 0 },
-				new Price() { Resource = game.GetResourceByCode('G'), Amount = 0 },
-				new Price() { Resource = game.GetResourceByCode('R'), Amount = 0 },
-				new Price() { Resource = game.GetResourceByCode('O'), Amount = 0 },
-				new Price() { Resource = game.GetResourceByCode('Y'), Amount = 0 },
-			},
+			Resources = game.GenerateListOfResources(0, true),
 			OwnedCards = new Card[] { },
 			ownedNobles = new Noble[] { }
 		};
@@ -860,11 +865,12 @@ public class PlayerState {
 		return true;
 	}
 	public PlayerState Clone() {
-		var cloned = new PlayerState();
-		cloned.player = player;
-		cloned.Resources = Resources.Select(r => r.Clone()).ToArray();
-		cloned.OwnedCards = OwnedCards.ToArray();
-		cloned.ownedNobles = ownedNobles;
+		var cloned = new PlayerState {
+			player = player,
+			Resources = Resources.Select(r => r.Clone()).ToArray(),
+			OwnedCards = OwnedCards.ToArray(),
+			ownedNobles = ownedNobles
+		};
 		return cloned;
 	}
 	public void ReserveCard(Card card) {
